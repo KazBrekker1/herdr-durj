@@ -35,3 +35,23 @@ EOF
   run durj_tools_json "$BATS_TEST_TMPDIR/nope.toml"
   [ "$status" -ne 0 ]
 }
+
+@test "durj_tools_file falls back to shipped defaults when DURJ_CONFIG_DIR is unset" {
+  unset DURJ_CONFIG_DIR
+  run durj_tools_file
+  [ "$output" = "$DURJ_ROOT/config/tools.toml" ]
+}
+
+@test "durj_tools_file falls back when the user config dir has no tools.toml" {
+  export DURJ_CONFIG_DIR="$BATS_TEST_TMPDIR/no-such-dir"
+  run durj_tools_file
+  [ "$output" = "$DURJ_ROOT/config/tools.toml" ]
+}
+
+@test "durj_tools_file prefers user config when present" {
+  export DURJ_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
+  mkdir -p "$DURJ_CONFIG_DIR"
+  touch "$DURJ_CONFIG_DIR/tools.toml"
+  run durj_tools_file
+  [ "$output" = "$DURJ_CONFIG_DIR/tools.toml" ]
+}
