@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+echo "docker $*" >> "${DURJ_STUB_LOG:-/dev/null}"
+[ -n "${DURJ_STUB_DOCKER_HANG:-}" ] && sleep 30
+exit "${DURJ_STUB_DOCKER_RC:-0}"

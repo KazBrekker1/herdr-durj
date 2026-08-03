@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+echo "tmux $*" >> "${DURJ_STUB_LOG:-/dev/null}"
+case "${DURJ_STUB_TMUX_RC:-0}" in
+  0) ;;
+  *) exit "${DURJ_STUB_TMUX_RC}" ;;
+esac
+case "$1" in
+  list-sessions) printf '%s\n' ${DURJ_STUB_TMUX_SESSIONS:-} ;;
+  list-clients)  printf '%s' "${DURJ_STUB_TMUX_CLIENTS:-}" ;;
+esac
+exit 0

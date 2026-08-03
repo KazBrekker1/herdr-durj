@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+echo "git $*" >> "${DURJ_STUB_LOG:-/dev/null}"
+if [ -n "${DURJ_STUB_GIT_ROOT:-}" ]; then
+  printf '%s\n' "$DURJ_STUB_GIT_ROOT"
+  exit 0
+fi
+exit 128
