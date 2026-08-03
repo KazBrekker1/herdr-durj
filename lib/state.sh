@@ -6,8 +6,16 @@
 # happens in bash, so this is harmless — but do not write jq expressions that
 # assume a numeric type (e.g. `.cycle_index + 1`).
 
+# DURJ_STATE_FILE is a test override. herdr supplies a per-plugin state dir;
+# fall back to XDG for direct CLI use.
 durj_state_file() {
-  printf '%s' "${DURJ_STATE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/durj/state.json}"
+  if [ -n "${DURJ_STATE_FILE:-}" ]; then
+    printf '%s' "$DURJ_STATE_FILE"
+  elif [ -n "${HERDR_PLUGIN_STATE_DIR:-}" ]; then
+    printf '%s' "$HERDR_PLUGIN_STATE_DIR/state.json"
+  else
+    printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/durj/state.json"
+  fi
 }
 
 durj_state_read() {

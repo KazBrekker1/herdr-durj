@@ -55,3 +55,23 @@ EOF
   run durj_tools_file
   [ "$output" = "$DURJ_CONFIG_DIR/tools.toml" ]
 }
+
+@test "durj_tools_file honours HERDR_PLUGIN_CONFIG_DIR" {
+  # herdr never sets DURJ_CONFIG_DIR; reading only that made the user-config
+  # path unreachable in production.
+  unset DURJ_CONFIG_DIR
+  export HERDR_PLUGIN_CONFIG_DIR="$BATS_TEST_TMPDIR/hcfg"
+  mkdir -p "$HERDR_PLUGIN_CONFIG_DIR"
+  touch "$HERDR_PLUGIN_CONFIG_DIR/tools.toml"
+  run durj_tools_file
+  [ "$output" = "$HERDR_PLUGIN_CONFIG_DIR/tools.toml" ]
+}
+
+@test "DURJ_CONFIG_DIR overrides HERDR_PLUGIN_CONFIG_DIR" {
+  export HERDR_PLUGIN_CONFIG_DIR="$BATS_TEST_TMPDIR/hcfg"
+  mkdir -p "$HERDR_PLUGIN_CONFIG_DIR"; touch "$HERDR_PLUGIN_CONFIG_DIR/tools.toml"
+  export DURJ_CONFIG_DIR="$BATS_TEST_TMPDIR/tcfg"
+  mkdir -p "$DURJ_CONFIG_DIR"; touch "$DURJ_CONFIG_DIR/tools.toml"
+  run durj_tools_file
+  [ "$output" = "$DURJ_CONFIG_DIR/tools.toml" ]
+}

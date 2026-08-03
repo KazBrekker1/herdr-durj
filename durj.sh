@@ -18,6 +18,7 @@ set -euo pipefail
 DURJ_ROOT="${DURJ_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 export DURJ_ROOT
 
+source "$DURJ_ROOT/lib/context.sh"
 source "$DURJ_ROOT/lib/scope.sh"
 source "$DURJ_ROOT/lib/session.sh"
 source "$DURJ_ROOT/lib/tools.sh"
@@ -39,7 +40,7 @@ durj_session_for_index() {
   local tools="$1" idx="$2" id scope_kind scope_path
   id="$(durj_tool_field "$tools" "$idx" id)"
   scope_kind="$(durj_tool_field "$tools" "$idx" scope)"
-  scope_path="$(durj_scope_path "$scope_kind" "$PWD")"
+  scope_path="$(durj_scope_path "$scope_kind" "$(durj_context_cwd)")"
   durj_session_name "$id" "$scope_path"
 }
 
@@ -67,7 +68,7 @@ durj_open_index() {
     --plugin "$PLUGIN_ID" \
     --entrypoint drawer \
     --placement popup \
-    --cwd "$PWD" \
+    --cwd "$(durj_context_cwd)" \
     --env "DURJ_TOOL=$id" >/dev/null 2>&1 || true
 }
 
@@ -80,13 +81,13 @@ cmd_run() {
 
   idx="$(durj_index_of "$tools" "$tool")"
   scope_kind="$(durj_tool_field "$tools" "$idx" scope)"
-  scope_path="$(durj_scope_path "$scope_kind" "$PWD")"
+  scope_path="$(durj_scope_path "$scope_kind" "$(durj_context_cwd)")"
   session="$(durj_session_name "$tool" "$scope_path")"
   cmd="$(printf '%s' "$tools" | jq -r --argjson n "$idx" '.[$n].cmd | join(" ")')"
 
   # A global-scoped tool has no meaningful directory of its own; start it where
   # the drawer was opened from.
-  if [ "$scope_path" = "GLOBAL" ]; then workdir="$PWD"; else workdir="$scope_path"; fi
+  if [ "$scope_path" = "GLOBAL" ]; then workdir="$(durj_context_cwd)"; else workdir="$scope_path"; fi
 
   # -A attaches to an existing session or creates one. When the tool exits, the
   # session ends and the popup closes with it.
