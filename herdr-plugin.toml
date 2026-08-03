@@ -1,0 +1,42 @@
+id = "kazbrekker1.durj"
+name = "Durj"
+version = "0.1.0"
+description = "Durj (دُرْج, Arabic: a drawer) — a floating tool drawer that toggles over your workspace and rotates between lazygit, lazydocker, yazi and k9s without ever taking a pane"
+# popup pane placement requires herdr >= 0.7.5 (older versions reject it at link time)
+min_herdr_version = "0.7.5"
+platforms = ["macos", "linux"]
+
+# Actions cannot open panes implicitly, so each shells out to the CLI.
+[[actions]]
+id = "toggle"
+title = "Durj: toggle drawer"
+contexts = ["workspace"]
+command = ["bash", "durj.sh", "toggle"]
+
+[[actions]]
+id = "cycle"
+title = "Durj: next tool"
+contexts = ["workspace"]
+command = ["bash", "durj.sh", "cycle"]
+
+# ONE generic pane, not one per tool.
+#
+# The tool set lives in tools.toml and is user-editable, but manifest panes are
+# static — declaring a pane per tool would mean `herdr plugin pane open
+# --entrypoint btop` failing for any tool a user added, with no obvious cause.
+# Instead the tool is passed at open time via `--env DURJ_TOOL=<id>`, so any
+# number of configured tools works against this single entrypoint.
+#
+# durj.sh falls back to state.json's last_tool if DURJ_TOOL is absent, so the
+# drawer still opens correctly if a herdr version ignores --env.
+[[panes]]
+id = "drawer"
+title = "Durj"
+placement = "popup"
+width = "85%"
+height = "80%"
+command = ["bash", "durj.sh", "run"]
+
+# No [[events]] block: the validation spike showed a popup's pane id is
+# unobtainable, so there is no stale id for a pane.focused hook to reconcile.
+# Open-detection and closing go through tmux instead.

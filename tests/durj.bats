@@ -1,0 +1,125 @@
+load helper
+
+setup() {
+  setup_durj
+  export DURJ_CACHE_TTL=0
+}
+
+@test "run attaches to a tmux session named for the tool and scope" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_TOOL=lazygit
+  run bash "$DURJ_ROOT/durj.sh" run
+  [ "$status" -eq 0 ]
+  grep -q "tmux new-session -A -s hdurj_lazygit_" "$DURJ_STUB_LOG"
+}
+
+@test "run uses DURJ_TOOL over state" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_TOOL=yazi
+  printf '{"last_tool":"lazygit","cycle_index":0}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "hdurj_yazi_" "$DURJ_STUB_LOG"
+}
+
+@test "run falls back to state when DURJ_TOOL is absent" {
+  export DURJ_STUB_GIT_ROOT=/repo
+  unset DURJ_TOOL
+  printf '{"last_tool":"yazi","cycle_index":2}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "hdurj_yazi_" "$DURJ_STUB_LOG"
+}
+
+@test "a global-scoped tool starts in PWD, not its scope constant" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_TOOL=k9s
+  run bash "$DURJ_ROOT/durj.sh" run
+  [ "$status" -eq 0 ]
+  ! grep -q '\-c GLOBAL' "$DURJ_STUB_LOG"
+}
+
+@test "toggle with no attached client opens the popup" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  [ "$status" -eq 0 ]
+  grep -q "herdr plugin pane open" "$DURJ_STUB_LOG"
+}
+
+@test "toggle passes the tool through --env" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  grep -q -- "--env DURJ_TOOL=lazygit" "$DURJ_STUB_LOG"
+}
+
+@test "toggle with an attached client detaches instead of opening" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS="/dev/ttys001"
+  printf '{"last_tool":"lazygit","cycle_index":0}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  [ "$status" -eq 0 ]
+  grep -q "tmux detach-client" "$DURJ_STUB_LOG"
+  ! grep -q "herdr plugin pane open" "$DURJ_STUB_LOG"
+}
+
+@test "toggle records the tool it opened" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  bash "$DURJ_ROOT/durj.sh" toggle
+  source "$DURJ_ROOT/lib/state.sh"
+  [ "$(durj_state_get last_tool)" = "lazygit" ]
+}
+
+@test "toggle skips an unavailable tool rather than opening it" {
+  # Non-git directory: lazygit (index 0) is unavailable, so the drawer must
+  # open something else instead of a tool that cannot run.
+  unset DURJ_STUB_GIT_ROOT
+  export DURJ_STUB_DOCKER_RC=1 DURJ_STUB_TMUX_CLIENTS=""
+  printf '{"last_tool":"lazygit","cycle_index":0}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  [ "$status" -eq 0 ]
+  ! grep -q -- "--env DURJ_TOOL=lazygit" "$DURJ_STUB_LOG"
+  grep -q -- "--env DURJ_TOOL=yazi" "$DURJ_STUB_LOG"
+}
+
+@test "toggle survives set -e when no tool is available at all" {
+  # The failure this guards: an unguarded call would kill the script silently,
+  # which the user experiences as prefix+d doing nothing.
+  unset DURJ_STUB_GIT_ROOT
+  export DURJ_STUB_DOCKER_RC=1 DURJ_STUB_TMUX_CLIENTS=""
+  cat > "$BATS_TEST_TMPDIR/tools.toml" <<'EOF'
+[[tool]]
+id = "lazygit"
+cmd = ["lazygit"]
+scope = "cwd"
+requires = "git rev-parse --git-dir"
+EOF
+  export DURJ_CONFIG_DIR="$BATS_TEST_TMPDIR"
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no tools available"* ]]
+}
+
+@test "cycle detaches the current tool and opens the next" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_DOCKER_RC=0
+  export DURJ_STUB_TMUX_CLIENTS="/dev/ttys001"
+  printf '{"last_tool":"lazygit","cycle_index":0}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" cycle
+  [ "$status" -eq 0 ]
+  grep -q "tmux detach-client" "$DURJ_STUB_LOG"
+  grep -q -- "--env DURJ_TOOL=lazydocker" "$DURJ_STUB_LOG"
+}
+
+@test "cycle skips unavailable tools" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_DOCKER_RC=1
+  export DURJ_STUB_TMUX_CLIENTS=""
+  printf '{"last_tool":"lazygit","cycle_index":0}' > "$DURJ_STATE_FILE"
+  run bash "$DURJ_ROOT/durj.sh" cycle
+  [ "$status" -eq 0 ]
+  ! grep -q -- "--env DURJ_TOOL=lazydocker" "$DURJ_STUB_LOG"
+  grep -q -- "--env DURJ_TOOL=yazi" "$DURJ_STUB_LOG"
+}
+
+@test "unknown subcommand fails with usage" {
+  run bash "$DURJ_ROOT/durj.sh" bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *usage* ]]
+}
+
+@test "no subcommand fails with usage" {
+  run bash "$DURJ_ROOT/durj.sh"
+  [ "$status" -eq 2 ]
+}

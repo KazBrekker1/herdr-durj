@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+#
+# Durj — a floating tool drawer for herdr.
+#
+#   toggle   open the drawer on the last-used tool, or close it if open
+#   cycle    advance to the next available tool
+#   run      pane entrypoint: attach to (or create) the tool's tmux session
+#
+# CALLING CONVENTION. This script runs under `set -euo pipefail`, and several
+# library functions return non-zero as a NORMAL outcome ("tool unavailable",
+# "no tool available"). Every such call must be guarded — as the condition of
+# an `if`, or with `|| { ... }`. A bare call, including an unguarded command
+# substitution, kills this script SILENTLY: no message, no output, exit 1.
+# From the user's side that is a keypress doing nothing at all.
+
+set -euo pipefail
+
+DURJ_ROOT="${DURJ_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+export DURJ_ROOT
+
+source "$DURJ_ROOT/lib/scope.sh"
+source "$DURJ_ROOT/lib/session.sh"
+source "$DURJ_ROOT/lib/tools.sh"
+source "$DURJ_ROOT/lib/requires.sh"
+source "$DURJ_ROOT/lib/state.sh"
+source "$DURJ_ROOT/lib/select.sh"
+
+HERDR="${HERDR_BIN_PATH:-herdr}"
+PLUGIN_ID="kazbrekker1.durj"
+
+durj_tools() { durj_tools_json "$(durj_tools_file)"; }
+
+durj_tool_field() {
+  printf '%s' "$1" | jq -r --argjson n "$2" ".[\$n].$3"
+}
+
+# The tmux session backing the tool at index $2.
+durj_session_for_index() {
+  local tools="$1" idx="$2" id scope_kind scope_path
+  id="$(durj_tool_field "$tools" "$idx" id)"
+  scope_kind="$(durj_tool_field "$tools" "$idx" scope)"
+  scope_path="$(durj_scope_path "$scope_kind" "$PWD")"
+  durj_session_name "$id" "$scope_path"
+}
+
+# A session with an attached client is a drawer that is currently visible.
+# This replaces pane-id tracking: the spike proved a popup's pane id is
+# unobtainable from herdr, and tmux answers the question directly.
+durj_is_attached() {
+  [ -n "$(tmux list-clients -t "$1" 2>/dev/null)" ]
+}
+
+# Detaching makes the popup's `tmux attach` exit, so herdr dismisses the popup
+# and restores focus — while the tool keeps running in its session.
+durj_detach() {
+  tmux detach-client -s "$1" >/dev/null 2>&1 || true
+}
+
+durj_open_index() {
+  local tools="$1" idx="$2" id
+  id="$(durj_tool_field "$tools" "$idx" id)"
+  # State is written BEFORE opening so the pane can fall back to it if a herdr
+  # build ignores --env.
+  durj_state_set last_tool "$id"
+  durj_state_set cycle_index "$idx"
+  "$HERDR" plugin pane open \
+    --plugin "$PLUGIN_ID" \
+    --entrypoint drawer \
+    --placement popup \
+    --cwd "$PWD" \
+    --env "DURJ_TOOL=$id" >/dev/null 2>&1 || true
+}
+
+# Pane entrypoint. Runs inside the popup.
+cmd_run() {
+  local tools tool idx scope_kind scope_path session cmd workdir
+  tools="$(durj_tools)"
+  tool="${DURJ_TOOL:-$(durj_state_get last_tool)}"
+  [ -n "$tool" ] || tool="$(durj_tool_field "$tools" 0 id)"
+
+  idx="$(durj_index_of "$tools" "$tool")"
+  scope_kind="$(durj_tool_field "$tools" "$idx" scope)"
+  scope_path="$(durj_scope_path "$scope_kind" "$PWD")"
+  session="$(durj_session_name "$tool" "$scope_path")"
+  cmd="$(printf '%s' "$tools" | jq -r --argjson n "$idx" '.[$n].cmd | join(" ")')"
+
+  # A global-scoped tool has no meaningful directory of its own; start it where
+  # the drawer was opened from.
+  if [ "$scope_path" = "GLOBAL" ]; then workdir="$PWD"; else workdir="$scope_path"; fi
+
+  # -A attaches to an existing session or creates one. When the tool exits, the
+  # session ends and the popup closes with it.
+  exec tmux new-session -A -s "$session" -c "$workdir" "$cmd"
+}
+
+cmd_toggle() {
+  local tools idx last session id requires
+  tools="$(durj_tools)"
+  last="$(durj_state_get last_tool)"
+  idx="$(durj_index_of "$tools" "$last")"
+
+  session="$(durj_session_for_index "$tools" "$idx")"
+  if durj_is_attached "$session"; then
+    durj_detach "$session"
+    return 0
+  fi
+
+  id="$(durj_tool_field "$tools" "$idx" id)"
+  requires="$(durj_tool_field "$tools" "$idx" requires)"
+  if ! durj_tool_available "$id" "$requires"; then
+    idx="$(durj_next_index "$tools" "$idx")" || {
+      printf 'durj: no tools available here\n' >&2
+      return 0
+    }
+  fi
+  durj_open_index "$tools" "$idx"
+}
+
+cmd_cycle() {
+  local tools idx next session
+  tools="$(durj_tools)"
+  idx="$(durj_state_get cycle_index)"
+
+  next="$(durj_next_index "$tools" "$idx")" || {
+    printf 'durj: no other tool available\n' >&2
+    return 0
+  }
+
+  session="$(durj_session_for_index "$tools" "$idx")"
+  if durj_is_attached "$session"; then durj_detach "$session"; fi
+
+  durj_open_index "$tools" "$next"
+}
+
+case "${1:-}" in
+  run)    cmd_run ;;
+  toggle) cmd_toggle ;;
+  cycle)  cmd_cycle ;;
+  *)      printf 'usage: durj.sh {toggle|cycle|run}\n' >&2; exit 2 ;;
+esac
