@@ -123,3 +123,21 @@ EOF
   run bash "$DURJ_ROOT/durj.sh"
   [ "$status" -eq 2 ]
 }
+
+@test "the manifest invokes durj.sh by absolute path" {
+  # The pane is opened with --cwd set to the USER's directory, so a relative
+  # "durj.sh" resolves against that and fails with exit 127 — the popup opens
+  # and dies instantly. HERDR_PLUGIN_ROOT is what makes it resolvable.
+  run grep -F 'HERDR_PLUGIN_ROOT/durj.sh' "$DURJ_ROOT/herdr-plugin.toml"
+  [ "$status" -eq 0 ]
+  run grep -E '^command = \["bash", "durj\.sh"' "$DURJ_ROOT/herdr-plugin.toml"
+  [ "$status" -ne 0 ]
+}
+
+@test "a failed pane open is reported, not swallowed" {
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  export DURJ_STUB_HERDR_OUT='{"error":{"code":"plugin_pane_open_failed","message":"popup already open"}}'
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  [[ "$output" == *"could not open drawer"* ]]
+  [[ "$output" == *"popup already open"* ]]
+}

@@ -7,17 +7,22 @@ min_herdr_version = "0.7.5"
 platforms = ["macos", "linux"]
 
 # Actions cannot open panes implicitly, so each shells out to the CLI.
+#
+# Absolute paths via HERDR_PLUGIN_ROOT throughout. Actions happen to run with
+# PWD set to the plugin root today, so a relative "durj.sh" would work — but
+# that is the same assumption that broke the pane, which is opened with --cwd
+# set elsewhere and failed with exit 127. Not worth relying on twice.
 [[actions]]
 id = "toggle"
 title = "Durj: toggle drawer"
 contexts = ["workspace"]
-command = ["bash", "durj.sh", "toggle"]
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" toggle"]
 
 [[actions]]
 id = "cycle"
 title = "Durj: next tool"
 contexts = ["workspace"]
-command = ["bash", "durj.sh", "cycle"]
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" cycle"]
 
 # ONE generic pane, not one per tool.
 #
@@ -35,7 +40,11 @@ title = "Durj"
 placement = "popup"
 width = "85%"
 height = "80%"
-command = ["bash", "durj.sh", "run"]
+# ABSOLUTE path, not "durj.sh". The pane is opened with --cwd set to the user's
+# directory, so a relative command resolves against THAT and fails with
+# "durj.sh: No such file or directory" (exit 127) — the popup opens and dies
+# instantly. herdr supplies HERDR_PLUGIN_ROOT for exactly this.
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" run"]
 
 # No [[events]] block: the validation spike showed a popup's pane id is
 # unobtainable, so there is no stale id for a pane.focused hook to reconcile.

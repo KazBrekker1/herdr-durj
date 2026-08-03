@@ -64,12 +64,25 @@ durj_open_index() {
   # build ignores --env.
   durj_state_set last_tool "$id"
   durj_state_set cycle_index "$idx"
-  "$HERDR" plugin pane open \
+  # Do NOT swallow this. herdr allows exactly one popup session-wide, so an
+  # open can legitimately fail with "popup already open" — including when
+  # Hasr's picker holds the slot. Silently ignoring it made the drawer appear
+  # completely dead on a keypress, with nothing logged anywhere.
+  local out
+  out="$("$HERDR" plugin pane open \
     --plugin "$PLUGIN_ID" \
     --entrypoint drawer \
     --placement popup \
     --cwd "$(durj_context_cwd)" \
-    --env "DURJ_TOOL=$id" >/dev/null 2>&1 || true
+    --env "DURJ_TOOL=$id" 2>&1)" || true
+
+  if printf '%s' "$out" | grep -q '"error"'; then
+    local msg
+    msg="$(printf '%s' "$out" | jq -r '.error.message // "unknown"' 2>/dev/null || printf 'unknown')"
+    printf 'durj: could not open drawer: %s\n' "$msg" >&2
+    return 1
+  fi
+  return 0
 }
 
 # Pane entrypoint. Runs inside the popup.
