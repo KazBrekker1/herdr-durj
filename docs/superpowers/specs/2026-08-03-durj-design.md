@@ -61,12 +61,11 @@ Four files. herdr owns popup chrome and focus restoration; tmux owns process lif
 ```json
 {
   "last_tool": "lazygit",
-  "cycle_index": 0,
-  "open_pane_id": "p7"
+  "cycle_index": 0
 }
 ```
 
-`open_pane_id` is required because `herdr plugin pane close` takes a `<PANE_ID>` — it is the only handle on the live popup. It is written when a popup opens and cleared when one closes. Because it can go stale (the popup may be dismissed by herdr itself, or by the auto-hide hook), it is treated as a hint: every close path verifies the pane still exists before acting, and falls back to "no drawer open" if it doesn't.
+Two fields only. An earlier draft tracked `open_pane_id` so that `herdr plugin pane close` could be called; the spike proved that id is unobtainable (see **Spike findings**), and tmux answers both questions instead.
 
 No Go, no build step. Every mechanism is already proven in `hasr`: popup placement, actions invoking `$HERDR_BIN_PATH`, and `[[events]]` hooks on `pane.focused`.
 
@@ -103,13 +102,13 @@ A tool with no `requires` is always available.
 
 ### Toggle (`prefix+d`)
 
-1. If `open_pane_id` is set and that pane still exists → `herdr plugin pane close <id>`, clear the field, done.
-2. Read `state.json` for the last-used tool; default to the first configured tool.
-3. Run its `requires` check. If it fails, advance to the next available tool and record that as `last_tool`.
-4. Resolve scope, derive the session name, `tmux new-session -A -s <name>`.
-5. `herdr plugin pane open --plugin <id> --entrypoint <tool> --placement popup`, then store the returned pane id in `open_pane_id`.
+1. Read `state.json` for the last-used tool; default to the first configured tool. Resolve its scope and derive the session name.
+2. If that session has an attached client (`tmux list-clients -t <name>`) → `tmux detach-client -s <name>`, done. The popup's `attach` exits, herdr dismisses the popup and restores focus, and the tool keeps running.
+3. Otherwise run the tool's `requires` check. If it fails, advance to the next available tool and record that as `last_tool`.
+4. `herdr plugin pane open --plugin <id> --entrypoint <tool> --placement popup --cwd $PWD`.
+5. The pane's command is `durj.sh run <tool>`, which does `tmux new-session -A -s <name>` — attaching to the existing session if there is one, creating it otherwise.
 
-The tmux session outlives the popup by design — closing the drawer closes the herdr pane, not the process inside it.
+The tmux session outlives the popup by design — closing the drawer detaches the client, it does not kill the process inside.
 
 ### Cycle (`prefix+f`)
 
@@ -156,7 +155,38 @@ Hashing keeps deep paths within tmux session-name limits and sidesteps `/` escap
 
 Mirrors how `hasr` is tested, in shell rather than Go.
 
-## Validation spike (do first)
+## Spike findings (2026-08-03, resolved)
+
+Run against herdr 0.7.5 with a throwaway `spike.durjprobe` plugin.
+
+**1. Prefix-mode reaches herdr from inside a focused popup — confirmed.** With the popup focused, `ctrl+b u` fired the bound plugin action twice, logging both presses. `prefix+f` for cycling is therefore viable, and the tmux-binding fallback is not needed.
+
+**2. A plugin popup's pane id is unobtainable.** Three routes checked, all negative:
+
+| Route | Result |
+|---|---|
+| `herdr plugin pane open` stdout | `{"result":{"type":"ok"}}` — no id |
+| `herdr api snapshot` | popup absent entirely |
+| `herdr pane list` | returns only agent panes (`wZ:p1`, `wK:p1A`, …); popup absent |
+
+Plugin popups are session-modal and sit outside the pane tree. `herdr plugin pane close <PANE_ID>` is therefore unusable — we can never learn the id.
+
+**3. A popup closes only when its command exits.** There is no built-in dismiss; the spike's bare `exec bash` popup trapped the user until `exit`/`Ctrl-D`. This is a UX constraint the design must respect, not a bug.
+
+### Consequence: tmux owns open-detection and closing
+
+```
+is the drawer open?  →  tmux list-clients -t <session>   (non-empty = open)
+close the drawer     →  tmux detach-client -s <session>
+```
+
+Detaching makes the popup's `tmux attach` exit, so herdr dismisses the popup and restores focus — while the tool keeps running in the session. This is strictly better than id-tracking: it cannot go stale, needs no reconciliation, and reuses the persistence mechanism already required.
+
+It also means the `pane.focused` auto-hide hook is unnecessary — there is no stale id to clear — so it is dropped from the manifest.
+
+Natural exits behave correctly too: quitting `lazygit` with `q` ends its tmux session, the `attach` exits, and the popup closes. Only a tool that never exits could trap the user, which is why no tool in the default set is a bare shell.
+
+## Original validation spike (completed — retained for context)
 
 Confirm that **prefix-mode bindings still reach herdr while a popup pane holds focus**. The `hasr` manifest documents that keybinding behaviour is finicky and partly unverified, and everything above assumes `prefix+f` gets through from inside the drawer. ~20 lines: a stub plugin with one popup pane and one prefix-bound action that writes to a log.
 
