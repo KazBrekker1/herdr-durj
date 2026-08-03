@@ -57,6 +57,22 @@ durj_detach() {
   tmux detach-client -s "$1" >/dev/null 2>&1 || true
 }
 
+# Detach, then wait for the client to actually go.
+#
+# herdr allows exactly ONE popup session-wide, and the slot is not freed the
+# instant detach-client returns — measured at roughly 400ms. Cycling detached
+# and reopened faster than that, so the reopen failed with "popup already open"
+# and the drawer simply vanished.
+durj_detach_and_wait() {
+  local session="$1" i
+  durj_detach "$session"
+  for i in $(seq 1 20); do
+    [ -z "$(tmux list-clients -t "$session" 2>/dev/null)" ] && return 0
+    sleep 0.1
+  done
+  return 0
+}
+
 durj_open_index() {
   local tools="$1" idx="$2" id
   id="$(durj_tool_field "$tools" "$idx" id)"
@@ -68,13 +84,22 @@ durj_open_index() {
   # open can legitimately fail with "popup already open" — including when
   # Hasr's picker holds the slot. Silently ignoring it made the drawer appear
   # completely dead on a keypress, with nothing logged anywhere.
-  local out
-  out="$("$HERDR" plugin pane open \
-    --plugin "$PLUGIN_ID" \
-    --entrypoint drawer \
-    --placement popup \
-    --cwd "$(durj_context_cwd)" \
-    --env "DURJ_TOOL=$id" 2>&1)" || true
+  local out attempt
+  for attempt in $(seq 1 10); do
+    out="$("$HERDR" plugin pane open \
+      --plugin "$PLUGIN_ID" \
+      --entrypoint drawer \
+      --placement popup \
+      --cwd "$(durj_context_cwd)" \
+      --env "DURJ_TOOL=$id" 2>&1)" || true
+
+    printf '%s' "$out" | grep -q '"error"' || return 0
+
+    # Only "popup already open" is worth retrying — the previous popup may
+    # still be tearing down. Anything else fails immediately.
+    printf '%s' "$out" | grep -q 'popup already open' || break
+    sleep 0.15
+  done
 
   if printf '%s' "$out" | grep -q '"error"'; then
     local msg
@@ -141,7 +166,7 @@ cmd_cycle() {
   }
 
   session="$(durj_session_for_index "$tools" "$idx")"
-  if durj_is_attached "$session"; then durj_detach "$session"; fi
+  if durj_is_attached "$session"; then durj_detach_and_wait "$session"; fi
 
   durj_open_index "$tools" "$next"
 }
