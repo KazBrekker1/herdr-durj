@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
 # Per-tool availability checks with timeout and short-lived caching.
 
+# NOTE ON CALLING CONVENTION: this returns non-zero to mean "unavailable",
+# which is a normal outcome, not an error. Callers run under `set -e`, so every
+# call site MUST be guarded — `if durj_tool_available ...; then`, or
+# `... || rc=1`. A bare call as a statement terminates the calling script.
+# Command substitution counts as unguarded too.
+
 durj_run_with_timeout() {
   local secs="$1" cmd="$2" pid waited=0 limit
   limit=$(( secs * 10 ))
+  # Job control puts the background job in its own process group so a timeout
+  # can kill the whole group. Killing only $pid leaves the actual command — a
+  # grandchild of this shell — running indefinitely; a wedged `docker info`
+  # would outlive the drawer and accumulate one stray process per cycle.
+  set -m
   ( eval "$cmd" >/dev/null 2>&1 ) &
   pid=$!
+  set +m
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$waited" -ge "$limit" ]; then
-      kill -9 "$pid" 2>/dev/null
+      kill -9 -"$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null
       wait "$pid" 2>/dev/null
       return 124
     fi

@@ -73,3 +73,27 @@ setup() { setup_durj; source "$DURJ_ROOT/lib/requires.sh"; }
   run durj_tool_available lazydocker "docker info"
   [ "$status" -eq 0 ]                   # cached success wins
 }
+
+@test "corrupt cache with a CURRENT timestamp and non-numeric code" {
+  # The other corruption fixtures are rejected by the stamp guards before the
+  # rc guard is reached, so this case is what actually exercises it: a valid,
+  # in-window timestamp paired with a non-numeric code. Without the rc guard
+  # `return "xyz"` yields 0 and an unavailable tool is reported as available.
+  export DURJ_STUB_DOCKER_RC=1
+  export DURJ_CACHE_TTL=60
+  mkdir -p "$DURJ_CACHE_DIR"
+  printf '%s xyz\n' "$(date +%s)" > "$DURJ_CACHE_DIR/avail_lazydocker"
+  run durj_tool_available lazydocker "docker info"
+  [ "$status" -eq 1 ]
+}
+
+@test "timeout kills the whole process group, leaving nothing behind" {
+  dur="43.$RANDOM$RANDOM"
+  export DURJ_REQUIRES_TIMEOUT=1
+  export DURJ_CACHE_TTL=0
+  run durj_tool_available leaky "sleep $dur"
+  [ "$status" -ne 0 ]
+  sleep 0.5
+  run pgrep -f "sleep $dur"
+  [ "$status" -ne 0 ]
+}
