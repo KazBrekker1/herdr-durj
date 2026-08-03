@@ -76,10 +76,6 @@ durj_detach_and_wait() {
 durj_open_index() {
   local tools="$1" idx="$2" id
   id="$(durj_tool_field "$tools" "$idx" id)"
-  # State is written BEFORE opening so the pane can fall back to it if a herdr
-  # build ignores --env.
-  durj_state_set last_tool "$id"
-  durj_state_set cycle_index "$idx"
   # Do NOT swallow this. herdr allows exactly one popup session-wide, so an
   # open can legitimately fail with "popup already open" — including when
   # Hasr's picker holds the slot. Silently ignoring it made the drawer appear
@@ -93,7 +89,14 @@ durj_open_index() {
       --cwd "$(durj_context_cwd)" \
       --env "DURJ_TOOL=$id" 2>&1)" || true
 
-    printf '%s' "$out" | grep -q '"error"' || return 0
+    if ! printf '%s' "$out" | grep -q '"error"'; then
+      # Record only on success. Writing before the open made state describe
+      # intent rather than outcome, so a failed open left state naming a tool
+      # that was never shown.
+      durj_state_set last_tool "$id"
+      durj_state_set cycle_index "$idx"
+      return 0
+    fi
 
     # Only "popup already open" is worth retrying — the previous popup may
     # still be tearing down. Anything else fails immediately.
@@ -171,9 +174,36 @@ cmd_cycle() {
   durj_open_index "$tools" "$next"
 }
 
+# One drawer operation at a time, non-blocking.
+#
+# herdr has a single popup slot and a detach takes ~400ms to free it, so
+# overlapping toggles/cycles thrash: measured 8 rapid cycles leaving the drawer
+# exactly where it started, with most presses silently lost. A *non-blocking*
+# lock coalesces key-repeat into one action — queueing them instead would just
+# flicker through several hundred milliseconds of tools nobody asked for.
+#
+# Stale locks are broken after 10s so a killed process cannot wedge the drawer.
+durj_with_lock() {
+  local lock="${TMPDIR:-/tmp}/durj-op.lock" stamp now age
+  if ! mkdir "$lock" 2>/dev/null; then
+    stamp="$(cat "$lock/at" 2>/dev/null || printf 0)"
+    now="$(date +%s)"
+    case "$stamp" in ''|*[!0-9]*) stamp=0 ;; esac
+    age=$(( now - stamp ))
+    if [ "$age" -lt 10 ]; then
+      return 0          # another operation is in flight; drop this press
+    fi
+    rm -rf "$lock" 2>/dev/null
+    mkdir "$lock" 2>/dev/null || return 0
+  fi
+  date +%s > "$lock/at" 2>/dev/null
+  trap 'rm -rf "${TMPDIR:-/tmp}/durj-op.lock" 2>/dev/null' EXIT INT TERM
+  "$@"
+}
+
 case "${1:-}" in
   run)    cmd_run ;;
-  toggle) cmd_toggle ;;
-  cycle)  cmd_cycle ;;
+  toggle) durj_with_lock cmd_toggle ;;
+  cycle)  durj_with_lock cmd_cycle ;;
   *)      printf 'usage: durj.sh {toggle|cycle|run}\n' >&2; exit 2 ;;
 esac

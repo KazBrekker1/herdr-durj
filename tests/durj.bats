@@ -141,3 +141,26 @@ EOF
   [[ "$output" == *"could not open drawer"* ]]
   [[ "$output" == *"popup already open"* ]]
 }
+
+@test "state is not updated when the open fails" {
+  # State used to be written before opening, so a failed open left it naming a
+  # tool that was never shown — the drawer then reopened onto the wrong one.
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  printf '{"last_tool":"yazi","cycle_index":2}' > "$DURJ_STATE_FILE"
+  export DURJ_STUB_HERDR_OUT='{"error":{"code":"plugin_pane_open_failed","message":"nope"}}'
+  run bash "$DURJ_ROOT/durj.sh" toggle
+  source "$DURJ_ROOT/lib/state.sh"
+  [ "$(durj_state_get last_tool)" = "yazi" ]
+  [ "$(durj_state_get cycle_index)" = "2" ]
+}
+
+@test "concurrent drawer operations coalesce instead of thrashing" {
+  # herdr has one popup slot and a detach takes ~400ms to free it. Overlapping
+  # invocations lost most presses; a non-blocking lock drops the extras.
+  export DURJ_STUB_GIT_ROOT=/repo DURJ_STUB_TMUX_CLIENTS=""
+  rm -rf "${TMPDIR:-/tmp}/durj-op.lock"
+  bash "$DURJ_ROOT/durj.sh" toggle & bash "$DURJ_ROOT/durj.sh" toggle & wait
+  run grep -c "herdr plugin pane open" "$DURJ_STUB_LOG"
+  [ "$output" -le 2 ]
+  [ ! -d "${TMPDIR:-/tmp}/durj-op.lock" ]
+}
