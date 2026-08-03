@@ -30,13 +30,27 @@ durj_run_with_timeout() {
   wait "$pid"
 }
 
+# durj_tool_available <tool> <check> [cwd]
+#
+# The check MUST run in the same directory the tool will run in. herdr invokes
+# actions with PWD set to the plugin root — which is itself a git repo — so
+# running `git rev-parse --git-dir` there passes even when the user is
+# somewhere with no repo at all. lazygit then launches in that directory,
+# exits instantly, and the popup closes the moment it opens.
+#
+# The cache is keyed on the directory for the same reason: "lazygit is
+# available" is only true relative to a location.
 durj_tool_available() {
-  local tool="$1" check="$2"
+  local tool="$1" check="$2" cwd="${3:-}"
   [ -z "$check" ] && return 0
 
   local ttl="${DURJ_CACHE_TTL:-5}"
   local dir="${DURJ_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/durj}"
-  local file="$dir/avail_$tool"
+  local key="$tool"
+  if [ -n "$cwd" ]; then
+    key="${tool}_$(printf '%s' "$cwd" | { command -v shasum >/dev/null 2>&1 && shasum -a 1 || sha1sum; } | cut -c1-8)"
+  fi
+  local file="$dir/avail_$key"
   mkdir -p "$dir"
 
   local now stamp rc
@@ -57,7 +71,11 @@ durj_tool_available() {
   fi
 
   rc=0
-  durj_run_with_timeout "${DURJ_REQUIRES_TIMEOUT:-1}" "$check" || rc=1
+  local wrapped="$check"
+  if [ -n "$cwd" ]; then
+    wrapped="cd $(printf '%q' "$cwd") 2>/dev/null && { $check; }"
+  fi
+  durj_run_with_timeout "${DURJ_REQUIRES_TIMEOUT:-1}" "$wrapped" || rc=1
   printf '%s %s\n' "$now" "$rc" > "$file"
   return "$rc"
 }

@@ -15,7 +15,7 @@ durj_index_of() {
 
 # Advance from $2, skipping unavailable tools. Returns 1 if none are available.
 durj_next_index() {
-  local tools_json="$1" from="$2" count i candidate id requires
+  local tools_json="$1" from="$2" cwd="${3:-}" count i candidate id requires
   count="$(printf '%s' "$tools_json" | jq 'length')"
   [ "$count" -eq 0 ] && return 1
 
@@ -23,7 +23,7 @@ durj_next_index() {
     candidate=$(( (from + i) % count ))
     id="$(printf '%s' "$tools_json" | jq -r --argjson n "$candidate" '.[$n].id')"
     requires="$(printf '%s' "$tools_json" | jq -r --argjson n "$candidate" '.[$n].requires')"
-    if durj_tool_available "$id" "$requires"; then
+    if durj_tool_available "$id" "$requires" "$cwd"; then
       printf '%s' "$candidate"
       return 0
     fi
@@ -33,6 +33,6 @@ durj_next_index() {
 
 # First available tool at or after index 0. Returns 1 if none.
 durj_first_available_index() {
-  local tools_json="$1"
-  durj_next_index "$tools_json" "$(( $(printf '%s' "$tools_json" | jq 'length') - 1 ))"
+  local tools_json="$1" cwd="${2:-}"
+  durj_next_index "$tools_json" "$(( $(printf '%s' "$tools_json" | jq 'length') - 1 ))" "$cwd"
 }

@@ -97,3 +97,43 @@ setup() { setup_durj; source "$DURJ_ROOT/lib/requires.sh"; }
   run pgrep -f "sleep $dur"
   [ "$status" -ne 0 ]
 }
+
+@test "requires check runs in the given cwd, not the process cwd" {
+  # The bug this guards: herdr runs actions with PWD = the plugin root, which
+  # is itself a git repo. `git rev-parse --git-dir` therefore passed there even
+  # when the user was somewhere with no repo, so lazygit was never skipped —
+  # it launched in the real directory, exited instantly, and the popup closed
+  # the moment it opened. Uses real git; the stub cannot express "repo here,
+  # not there".
+  norepo="$BATS_TEST_TMPDIR/norepo"
+  mkdir -p "$norepo"
+  run env PATH="/usr/bin:/bin" bash -c "
+    source '$DURJ_ROOT/lib/requires.sh'
+    export DURJ_CACHE_DIR='$BATS_TEST_TMPDIR/c1' DURJ_CACHE_TTL=0
+    cd '$DURJ_ROOT'
+    durj_tool_available lazygit 'git rev-parse --git-dir' '$norepo'"
+  [ "$status" -ne 0 ]
+}
+
+@test "requires check passes when the given cwd IS a repo" {
+  run env PATH="/usr/bin:/bin" bash -c "
+    source '$DURJ_ROOT/lib/requires.sh'
+    export DURJ_CACHE_DIR='$BATS_TEST_TMPDIR/c2' DURJ_CACHE_TTL=0
+    cd /tmp
+    durj_tool_available lazygit 'git rev-parse --git-dir' '$DURJ_ROOT'"
+  [ "$status" -eq 0 ]
+}
+
+@test "availability cache is keyed by directory" {
+  # Without a directory in the cache key, "lazygit is available" cached in one
+  # repo would apply in an unrelated directory for the whole TTL.
+  norepo="$BATS_TEST_TMPDIR/norepo2"
+  mkdir -p "$norepo"
+  run env PATH="/usr/bin:/bin" bash -c "
+    source '$DURJ_ROOT/lib/requires.sh'
+    export DURJ_CACHE_DIR='$BATS_TEST_TMPDIR/c3' DURJ_CACHE_TTL=600
+    durj_tool_available lazygit 'git rev-parse --git-dir' '$DURJ_ROOT' || exit 90
+    durj_tool_available lazygit 'git rev-parse --git-dir' '$norepo' && exit 91
+    exit 0"
+  [ "$status" -eq 0 ]
+}

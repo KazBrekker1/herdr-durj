@@ -108,8 +108,8 @@ cmd_toggle() {
 
   id="$(durj_tool_field "$tools" "$idx" id)"
   requires="$(durj_tool_field "$tools" "$idx" requires)"
-  if ! durj_tool_available "$id" "$requires"; then
-    idx="$(durj_next_index "$tools" "$idx")" || {
+  if ! durj_tool_available "$id" "$requires" "$(durj_context_cwd)"; then
+    idx="$(durj_next_index "$tools" "$idx" "$(durj_context_cwd)")" || {
       printf 'durj: no tools available here\n' >&2
       return 0
     }
@@ -122,7 +122,7 @@ cmd_cycle() {
   tools="$(durj_tools)"
   idx="$(durj_state_get cycle_index)"
 
-  next="$(durj_next_index "$tools" "$idx")" || {
+  next="$(durj_next_index "$tools" "$idx" "$(durj_context_cwd)")" || {
     printf 'durj: no other tool available\n' >&2
     return 0
   }
