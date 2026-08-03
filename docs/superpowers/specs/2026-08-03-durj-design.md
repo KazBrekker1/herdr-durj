@@ -1,8 +1,15 @@
-# herdr-drawer — design
+# Durj — design
 
 **Date:** 2026-08-03
 **Status:** approved, pending implementation plan
-**Working plugin id:** `kazbrekker1.drawer` (name provisional — `hasr` was renamed from `tether` late, so expect the same here)
+**Plugin id:** `kazbrekker1.durj`
+**Repo:** `~/coding/personal/herdr-durj`
+
+> **Durj** (دُرْج, Arabic: *a drawer*) — a floating tool drawer that toggles over your
+> workspace and rotates between `lazygit`, `lazydocker`, `yazi`, and `k9s` without
+> ever taking a pane.
+
+Named to match [`Hasr`](https://github.com/KazBrekker1/herdr-hasr) (حصر, *a complete tally*): a short, concrete Arabic noun whose literal meaning is the function. `durj` is unregistered on npm and has no GitHub project of that name.
 
 ## Problem
 
@@ -123,7 +130,7 @@ Normalising to the repo root (not the raw cwd) means two panes anywhere in the s
 ### Session naming
 
 ```
-hdrawer_<tool>_<sha1(scope) truncated to 8>
+hdurj_<tool>_<sha1(scope) truncated to 8>
 ```
 
 Hashing keeps deep paths within tmux session-name limits and sidesteps `/` escaping. Global-scoped tools hash a constant, so they collapse to exactly one session each.
