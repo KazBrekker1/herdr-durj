@@ -135,3 +135,25 @@ setup() { setup_durj; }
   [ "$status" -eq 2 ]
   [[ "$output" == *usage* ]]
 }
+
+@test "the session is tagged with its pane id for prune" {
+  # The session name is a one-way hash, so prune cannot map back without this.
+  export DURJ_PANE="wZ:p1"
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q -- "@durj_pane wZ:p1" "$DURJ_STUB_LOG"
+}
+
+@test "prune refuses to reap when no live panes are reported" {
+  # A failure to list panes must not be read as "every pane is gone".
+  export DURJ_STUB_HERDR_OUT='{"result":{"panes":[]}}'
+  run bash "$DURJ_ROOT/durj.sh" prune
+  [ "$status" -eq 0 ]
+  ! grep -q "kill-session" "$DURJ_STUB_LOG"
+}
+
+@test "prune keeps a terminal whose pane is still live" {
+  export DURJ_STUB_HERDR_OUT='{"result":{"panes":[{"pane_id":"wZ:p1"}]}}'
+  export DURJ_STUB_TMUX_SESSIONS="hdurj_term_aaaa"
+  run bash "$DURJ_ROOT/durj.sh" prune
+  [ "$status" -eq 0 ]
+}

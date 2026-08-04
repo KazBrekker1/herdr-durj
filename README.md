@@ -79,9 +79,17 @@ slot, so a non-blocking lock drops extra presses rather than queueing them.
 Key-repeat produces one action, not a flicker.
 
 **Sessions persist until you exit them.** A hidden terminal is a live `tmux`
-session named `hdurj_term_<hash>`. That is the point — but they do accumulate
-one per pane you have used. `tmux ls` lists them; `tmux kill-session -t <name>`
-clears one.
+session named `hdurj_term_<hash>`. That is the point — but they accumulate one
+per pane you have used, and a terminal outlives the pane it belonged to:
+
+```bash
+durj.sh prune     # reap terminals whose pane no longer exists
+```
+
+`prune` matches sessions to panes via a `@durj_pane` option set at creation,
+since the session name is a one-way hash. It refuses to reap anything if herdr
+reports no live panes, so a failed lookup is never read as "everything is
+gone".
 
 ## Tests
 

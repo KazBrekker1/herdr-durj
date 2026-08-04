@@ -24,6 +24,17 @@ source "$DURJ_ROOT/lib/session.sh"
 HERDR="${HERDR_BIN_PATH:-herdr}"
 PLUGIN_ID="kazbrekker1.durj"
 
+# Tell the user something went wrong.
+#
+# stderr from a plugin action is captured, but only into `herdr plugin log
+# list` — which nobody runs. Verified: a failing action logs
+# status=failed exit=3 stderr='...' and surfaces nowhere. A notification is
+# the only channel the user actually sees.
+durj_notify() {
+  printf 'durj: %s\n' "$1" >&2
+  "$HERDR" notification show "Durj" --body "$1" --position bottom-right >/dev/null 2>&1 || true
+}
+
 # One terminal per pane. DURJ_PANE is injected when the popup is opened; the
 # context is only a fallback for direct CLI use.
 durj_pane_session() {
@@ -79,7 +90,7 @@ durj_open() {
 
   local msg
   msg="$(printf '%s' "$out" | jq -r '.error.message // "unknown"' 2>/dev/null || printf 'unknown')"
-  printf 'durj: could not open terminal: %s\n' "$msg" >&2
+  durj_notify "could not open terminal: $msg"
   return 1
 }
 
@@ -97,10 +108,16 @@ durj_open() {
 durj_style() {
   local s="$1"
   [ "${DURJ_STATUS:-on}" = "off" ] && {
-    tmux set-option -t "$s" status off >/dev/null 2>&1 || true
+    tmux set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
+         set-option -t "$s" status off >/dev/null 2>&1 || true
     return 0
   }
+  # @durj_pane tags the session with the pane it belongs to. The session NAME
+  # is a hash, so this is the only way `prune` can tell which are orphaned.
+  # Folded into this batch rather than a separate call — the whole point of
+  # batching is that each extra tmux invocation is startup cost.
   tmux \
+    set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
     set-option -t "$s" status on \; \
     set-option -t "$s" status-position bottom \; \
     set-option -t "$s" status-justify left \; \
@@ -148,6 +165,41 @@ cmd_toggle() {
   durj_open || return 0
 }
 
+# Reap terminals whose pane no longer exists.
+#
+# A hidden terminal is a live tmux session, and there is one per pane you have
+# ever opened. Close the pane and its terminal keeps running, unreachable —
+# they only accumulate. Sessions are matched to panes via the @durj_pane option
+# set at creation, because the session name is a one-way hash.
+cmd_prune() {
+  local live sessions s pane killed=0 kept=0
+
+  if ! live="$("$HERDR" pane list 2>/dev/null | jq -r '.result.panes[].pane_id' 2>/dev/null)"; then
+    durj_notify "prune: could not list panes"
+    return 0
+  fi
+  [ -n "$live" ] || { durj_notify "prune: no live panes reported, refusing to reap"; return 0; }
+
+  sessions="$(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^hdurj_term_' || true)"
+  [ -n "$sessions" ] || { printf 'durj: no terminals to prune\n'; return 0; }
+
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    pane="$(tmux show-options -t "$s" -v @durj_pane 2>/dev/null || printf '')"
+    if [ -n "$pane" ] && printf '%s\n' "$live" | grep -qx "$pane"; then
+      printf '  %-24s pane %-8s LIVE  keep\n' "$s" "$pane"
+      kept=$(( kept + 1 ))
+    else
+      printf '  %-24s pane %-8s GONE  killed\n' "$s" "${pane:-?}"
+      tmux kill-session -t "$s" >/dev/null 2>&1 || true
+      killed=$(( killed + 1 ))
+    fi
+  done <<< "$sessions"
+
+  printf 'durj: reaped %d, kept %d\n' "$killed" "$kept"
+  return 0
+}
+
 # One drawer operation at a time, non-blocking.
 #
 # herdr has a single popup slot and a detach takes ~400ms to free it, so
@@ -175,5 +227,6 @@ durj_with_lock() {
 case "${1:-}" in
   run)    cmd_run ;;
   toggle) durj_with_lock cmd_toggle ;;
-  *)      printf 'usage: durj.sh {toggle|run}\n' >&2; exit 2 ;;
+  prune)  cmd_prune ;;
+  *)      printf 'usage: durj.sh {toggle|run|prune}\n' >&2; exit 2 ;;
 esac

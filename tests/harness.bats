@@ -8,7 +8,7 @@ setup() { setup_durj; }
   grep -q "tmux list-sessions" "$DURJ_STUB_LOG"
 }
 
-@test "git stub reports no repo by default" {
-  run git rev-parse --show-toplevel
-  [ "$status" -eq 128 ]
+@test "tmux stub reports no session by default so the create path runs" {
+  run tmux has-session -t whatever
+  [ "$status" -ne 0 ]
 }
