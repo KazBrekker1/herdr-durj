@@ -47,15 +47,21 @@ either. A global chord competes with everything.
 
 ## Appearance
 
-A minimal status line shows the current directory and how to get out:
+**Your tmux config decides how it looks.** Durj sets only what it needs to
+function and leaves the status bar, colours and window format alone, so Oh my
+tmux, Catppuccin, or whatever you run applies to Durj terminals exactly as it
+does everywhere else.
 
-```
- durj │                              some-repo │ prefix+d hide · exit closes
-```
+`DURJ_STATUS` changes that if you want:
 
-It is configured before any client attaches, which is why it does not flash —
-the original flicker was the bar rendering and then redrawing *after* attach,
-not the bar existing. Set `DURJ_STATUS=off` for a bare shell.
+| value | |
+|---|---|
+| `inherit` *(default)* | your tmux config decides |
+| `minimal` | a plain bar with the cwd and how to exit |
+| `off` | no status bar |
+
+Whichever you pick, it is applied before any client attaches — the flicker on
+open was tmux redrawing *after* attach, not the bar existing.
 
 ## Configuration
 

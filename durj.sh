@@ -94,43 +94,61 @@ durj_open() {
   return 1
 }
 
-# Style the session BEFORE any client attaches.
+# Prepare the session BEFORE any client attaches.
 #
-# The original flicker was the status bar rendering and then redrawing after
-# attach — not the bar itself. Configured up front there is no redraw, so the
-# terminal can look like something rather than a bare shell.
+# DEFAULT IS INHERIT: Durj sets only what it genuinely needs and leaves the
+# status bar, colours and window format to your tmux config. Overriding them
+# would wipe out whatever you have configured — Oh my tmux, Catppuccin, a
+# hand-rolled bar — for Durj sessions only, which is worse than having no
+# styling at all.
 #
-# Batched into ONE tmux invocation: a dozen separate `set-option` calls would
-# put back a chunk of the startup cost that was just removed.
+# DURJ_STATUS:
+#   inherit  (default) your tmux config decides how it looks
+#   minimal            a plain bar with the cwd and how to exit
+#   off                no status bar
 #
-# Colours are 256-palette greys and a soft blue, which sit reasonably on both
-# light and dark themes. Set DURJ_STATUS=off for a bare shell.
+# Whatever the mode, this runs before attach. The original flicker was the bar
+# rendering and then redrawing AFTER a client attached, not the bar existing.
+#
+# Batched into ONE tmux invocation: each extra invocation is startup cost the
+# user sees as a delay before their shell appears.
 durj_style() {
-  local s="$1"
-  [ "${DURJ_STATUS:-on}" = "off" ] && {
-    tmux set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
-         set-option -t "$s" status off >/dev/null 2>&1 || true
-    return 0
-  }
-  # @durj_pane tags the session with the pane it belongs to. The session NAME
-  # is a hash, so this is the only way `prune` can tell which are orphaned.
-  # Folded into this batch rather than a separate call — the whole point of
-  # batching is that each extra tmux invocation is startup cost.
-  tmux \
-    set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
-    set-option -t "$s" status on \; \
-    set-option -t "$s" status-position bottom \; \
-    set-option -t "$s" status-justify left \; \
-    set-option -t "$s" status-style "bg=default,fg=colour245" \; \
-    set-option -t "$s" status-left "#[fg=colour110,bold] durj #[fg=colour240]│#[default] " \; \
-    set-option -t "$s" status-left-length 24 \; \
-    set-option -t "$s" status-right "#[fg=colour245]#{b:pane_current_path} #[fg=colour240]│ prefix+d hide · exit closes " \; \
-    set-option -t "$s" status-right-length 64 \; \
-    set-option -t "$s" window-status-format "" \; \
-    set-option -t "$s" window-status-current-format "" \; \
-    set-option -t "$s" destroy-unattached off \; \
-    set-option -t "$s" mouse on \
-    >/dev/null 2>&1 || true
+  local s="$1" mode="${DURJ_STATUS:-inherit}"
+
+  case "$mode" in
+    minimal)
+      tmux \
+        set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
+        set-option -t "$s" destroy-unattached off \; \
+        set-option -t "$s" status on \; \
+        set-option -t "$s" status-position bottom \; \
+        set-option -t "$s" status-justify left \; \
+        set-option -t "$s" status-style "bg=default,fg=colour245" \; \
+        set-option -t "$s" status-left "#[fg=colour110,bold] durj #[fg=colour240]│#[default] " \; \
+        set-option -t "$s" status-left-length 24 \; \
+        set-option -t "$s" status-right "#[fg=colour245]#{b:pane_current_path} #[fg=colour240]│ prefix+d hide · exit closes " \; \
+        set-option -t "$s" status-right-length 64 \; \
+        set-option -t "$s" window-status-format "" \; \
+        set-option -t "$s" window-status-current-format "" \
+        >/dev/null 2>&1 || true
+      ;;
+    off)
+      tmux \
+        set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
+        set-option -t "$s" destroy-unattached off \; \
+        set-option -t "$s" status off \
+        >/dev/null 2>&1 || true
+      ;;
+    *)
+      # inherit — only what Durj needs to function.
+      #   @durj_pane        lets `prune` map a session back to its pane
+      #   destroy-unattached  hiding must not kill the shell
+      tmux \
+        set-option -t "$s" @durj_pane "${DURJ_PANE:-unknown}" \; \
+        set-option -t "$s" destroy-unattached off \
+        >/dev/null 2>&1 || true
+      ;;
+  esac
   return 0
 }
 

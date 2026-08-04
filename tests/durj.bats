@@ -18,15 +18,39 @@ setup() { setup_durj; }
   grep -q "tmux attach-session" "$DURJ_STUB_LOG"
 }
 
-@test "run styles the session before attaching" {
-  # The flicker was the bar redrawing AFTER attach, not the bar existing.
-  # Configured up front there is no redraw.
+@test "by default the user's tmux config is left alone" {
+  # Overriding status-left/right/style for Durj sessions would wipe out
+  # whatever the user has configured (Oh my tmux, Catppuccin, ...) — worse
+  # than no styling at all.
   export DURJ_PANE="wZ:p1"
   run bash "$DURJ_ROOT/durj.sh" run
-  grep -q "set-option -t hdurj_term_.* status on" "$DURJ_STUB_LOG"
+  ! grep -q "status-left" "$DURJ_STUB_LOG"
+  ! grep -q "status-right" "$DURJ_STUB_LOG"
+  ! grep -q "status-style" "$DURJ_STUB_LOG"
+  ! grep -q "window-status-format" "$DURJ_STUB_LOG"
+}
+
+@test "inherit mode still sets what Durj needs to function" {
+  export DURJ_PANE="wZ:p1"
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q -- "@durj_pane wZ:p1" "$DURJ_STUB_LOG"
+  grep -q "destroy-unattached off" "$DURJ_STUB_LOG"
+}
+
+@test "session prep happens before attaching" {
+  # The flicker was tmux redrawing AFTER a client attached.
+  export DURJ_PANE="wZ:p1"
+  run bash "$DURJ_ROOT/durj.sh" run
   style_line=$(grep -n "set-option" "$DURJ_STUB_LOG" | head -1 | cut -d: -f1)
   attach_line=$(grep -n "attach-session" "$DURJ_STUB_LOG" | head -1 | cut -d: -f1)
   [ "$style_line" -lt "$attach_line" ]
+}
+
+@test "DURJ_STATUS=minimal opts in to Durj's own bar" {
+  export DURJ_PANE="wZ:p1" DURJ_STATUS=minimal
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "status-left" "$DURJ_STUB_LOG"
+  grep -q "prefix+d hide" "$DURJ_STUB_LOG"
 }
 
 @test "styling is one tmux call, not a dozen" {
@@ -38,10 +62,11 @@ setup() { setup_durj; }
   [ "$n" -le 1 ]
 }
 
-@test "DURJ_STATUS=off gives a bare shell" {
+@test "DURJ_STATUS=off gives a bare shell but still tags the session" {
   export DURJ_PANE="wZ:p1" DURJ_STATUS=off
   run bash "$DURJ_ROOT/durj.sh" run
   grep -q "status off" "$DURJ_STUB_LOG"
+  grep -q -- "@durj_pane wZ:p1" "$DURJ_STUB_LOG"
 }
 
 @test "run uses the injected session and cwd without recomputing" {
