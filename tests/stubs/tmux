@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+echo "tmux $*" >> "${DURJ_STUB_LOG:-/dev/null}"
+case "${DURJ_STUB_TMUX_RC:-0}" in
+  0) ;;
+  *) exit "${DURJ_STUB_TMUX_RC}" ;;
+esac
+case "$1" in
+  list-sessions) printf '%s\n' ${DURJ_STUB_TMUX_SESSIONS:-} ;;
+  list-clients)  printf '%s' "${DURJ_STUB_TMUX_CLIENTS:-}" ;;
+  # Default: the session does NOT exist, so the create path runs. Set
+  # DURJ_STUB_TMUX_HAS=1 to simulate an already-running terminal.
+  has-session)   [ -n "${DURJ_STUB_TMUX_HAS:-}" ] || exit 1 ;;
+esac
+exit 0

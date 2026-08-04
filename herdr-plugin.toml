@@ -1,0 +1,26 @@
+id = "kazbrekker1.durj"
+name = "Durj"
+version = "0.2.0"
+description = "Durj (دُرْج, Arabic: a drawer) — a persistent floating terminal for herdr, one per pane. Toggle it up over your workspace, hide it and it keeps running, exit it and the next one is fresh."
+# popup pane placement requires herdr >= 0.7.5
+min_herdr_version = "0.7.5"
+platforms = ["macos", "linux"]
+
+# Absolute path via HERDR_PLUGIN_ROOT. The pane is opened with --cwd set to the
+# user's directory, so a relative "durj.sh" resolves against THAT and fails with
+# exit 127 — the popup opens and dies instantly.
+[[actions]]
+id = "toggle"
+title = "Durj: toggle terminal"
+contexts = ["workspace"]
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" toggle"]
+
+# One generic pane. The invoking pane's id is passed at open time via
+# --env DURJ_PANE, which is what makes the terminal per-pane.
+[[panes]]
+id = "drawer"
+title = "Durj"
+placement = "popup"
+width = "85%"
+height = "80%"
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" run"]

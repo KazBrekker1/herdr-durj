@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+echo "herdr $*" >> "${DURJ_STUB_LOG:-/dev/null}"
+printf '%s\n' "${DURJ_STUB_HERDR_OUT:-{\"result\":{\"type\":\"ok\"}}}"
+exit "${DURJ_STUB_HERDR_RC:-0}"
