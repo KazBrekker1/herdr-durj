@@ -2,11 +2,36 @@ load helper
 
 setup() { setup_durj; }
 
-@test "run attaches to a tmux session keyed on the pane" {
+@test "run creates then attaches a session keyed on the pane" {
   export DURJ_PANE="wZ:p1"
   run bash "$DURJ_ROOT/durj.sh" run
   [ "$status" -eq 0 ]
-  grep -q "tmux new-session -A -s hdurj_term_" "$DURJ_STUB_LOG"
+  grep -q "tmux new-session -d -s hdurj_term_" "$DURJ_STUB_LOG"
+  grep -q "tmux attach-session -t hdurj_term_" "$DURJ_STUB_LOG"
+}
+
+@test "run attaches without recreating when the session already exists" {
+  export DURJ_PANE="wZ:p1" DURJ_STUB_TMUX_HAS=1
+  run bash "$DURJ_ROOT/durj.sh" run
+  [ "$status" -eq 0 ]
+  ! grep -q "tmux new-session" "$DURJ_STUB_LOG"
+  grep -q "tmux attach-session" "$DURJ_STUB_LOG"
+}
+
+@test "run turns the status bar off before attaching" {
+  # A bar that renders and then redraws is a visible flash on open.
+  export DURJ_PANE="wZ:p1"
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "set-option -t hdurj_term_.* status off" "$DURJ_STUB_LOG"
+}
+
+@test "run uses the injected session and cwd without recomputing" {
+  # durj_open precomputes these so the pane does no jq/shasum work before the
+  # shell appears — roughly a third of the visible flicker.
+  export DURJ_SESSION=hdurj_term_deadbeef DURJ_CWD=/tmp
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "hdurj_term_deadbeef" "$DURJ_STUB_LOG"
+  grep -q -- "-c /tmp" "$DURJ_STUB_LOG"
 }
 
 @test "different panes get different sessions" {
@@ -30,7 +55,7 @@ setup() { setup_durj; }
 @test "run starts a shell, not a fixed tool" {
   export DURJ_PANE="wZ:p1" DURJ_SHELL=/bin/zsh
   run bash "$DURJ_ROOT/durj.sh" run
-  grep -q "/bin/zsh" "$DURJ_STUB_LOG"
+  grep -q "new-session -d .* /bin/zsh" "$DURJ_STUB_LOG"
 }
 
 @test "toggle opens when nothing is attached" {
@@ -40,11 +65,13 @@ setup() { setup_durj; }
   grep -q "herdr plugin pane open" "$DURJ_STUB_LOG"
 }
 
-@test "toggle passes the pane id through --env" {
+@test "toggle passes the pane id, session and cwd through --env" {
   export DURJ_STUB_TMUX_CLIENTS=""
   export HERDR_PLUGIN_CONTEXT_JSON='{"focused_pane_id":"wK:p7"}'
   run bash "$DURJ_ROOT/durj.sh" toggle
   grep -q -- "--env DURJ_PANE=wK:p7" "$DURJ_STUB_LOG"
+  grep -q -- "--env DURJ_SESSION=hdurj_term_" "$DURJ_STUB_LOG"
+  grep -q -- "--env DURJ_CWD=" "$DURJ_STUB_LOG"
 }
 
 @test "toggle hides (detaches) when already showing" {

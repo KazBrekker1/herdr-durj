@@ -52,15 +52,22 @@ durj_detach_and_wait() {
 }
 
 durj_open() {
-  local out attempt pane
+  local out attempt pane cwd session
   pane="$(durj_context_pane_id)"
+  # Precompute here so the pane does no jq/shasum work before the shell
+  # appears. Those three subprocesses cost ~153ms, a third of the visible
+  # flicker on open.
+  cwd="$(durj_context_cwd)"
+  session="$(durj_session_name term "$pane")"
   for attempt in $(seq 1 10); do
     out="$("$HERDR" plugin pane open \
       --plugin "$PLUGIN_ID" \
       --entrypoint drawer \
       --placement popup \
-      --cwd "$(durj_context_cwd)" \
-      --env "DURJ_PANE=$pane" 2>&1)" || true
+      --cwd "$cwd" \
+      --env "DURJ_PANE=$pane" \
+      --env "DURJ_SESSION=$session" \
+      --env "DURJ_CWD=$cwd" 2>&1)" || true
 
     printf '%s' "$out" | grep -q '"error"' || return 0
 
@@ -79,12 +86,23 @@ durj_open() {
 # Pane entrypoint. Runs inside the popup.
 cmd_run() {
   local session workdir shell
-  session="$(durj_pane_session)"
-  workdir="$(durj_context_cwd)"
+  # Both are normally injected by durj_open; computing them here is the
+  # fallback for direct CLI use, and costs three subprocesses.
+  session="${DURJ_SESSION:-$(durj_pane_session)}"
+  workdir="${DURJ_CWD:-$(durj_context_cwd)}"
   shell="${DURJ_SHELL:-${SHELL:-/bin/sh}}"
-  # -A attaches to the existing session or creates one. When the shell exits,
-  # the session ends and the popup closes with it.
-  exec tmux new-session -A -s "$session" -c "$workdir" "$shell"
+
+  # Create detached first, then attach, so the status bar can be turned off
+  # before anything is drawn. A bar that renders and then redraws is a visible
+  # flash, and a single-window scratch terminal has no use for one.
+  if ! tmux has-session -t "$session" 2>/dev/null; then
+    tmux new-session -d -s "$session" -c "$workdir" "$shell" 2>/dev/null || true
+  fi
+  tmux set-option -t "$session" status off >/dev/null 2>&1 || true
+  tmux set-option -t "$session" destroy-unattached off >/dev/null 2>&1 || true
+
+  # When the shell exits, the session ends and the popup closes with it.
+  exec tmux attach-session -t "$session"
 }
 
 cmd_toggle() {
