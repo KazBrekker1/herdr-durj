@@ -1,51 +1,26 @@
 id = "kazbrekker1.durj"
 name = "Durj"
-version = "0.1.0"
-description = "Durj (دُرْج, Arabic: a drawer) — a floating tool drawer that toggles over your workspace and rotates between lazygit, lazydocker, yazi and k9s without ever taking a pane"
-# popup pane placement requires herdr >= 0.7.5 (older versions reject it at link time)
+version = "0.2.0"
+description = "Durj (دُرْج, Arabic: a drawer) — a persistent floating terminal for herdr, one per pane. Toggle it up over your workspace, hide it and it keeps running, exit it and the next one is fresh."
+# popup pane placement requires herdr >= 0.7.5
 min_herdr_version = "0.7.5"
 platforms = ["macos", "linux"]
 
-# Actions cannot open panes implicitly, so each shells out to the CLI.
-#
-# Absolute paths via HERDR_PLUGIN_ROOT throughout. Actions happen to run with
-# PWD set to the plugin root today, so a relative "durj.sh" would work — but
-# that is the same assumption that broke the pane, which is opened with --cwd
-# set elsewhere and failed with exit 127. Not worth relying on twice.
+# Absolute path via HERDR_PLUGIN_ROOT. The pane is opened with --cwd set to the
+# user's directory, so a relative "durj.sh" resolves against THAT and fails with
+# exit 127 — the popup opens and dies instantly.
 [[actions]]
 id = "toggle"
-title = "Durj: toggle drawer"
+title = "Durj: toggle terminal"
 contexts = ["workspace"]
 command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" toggle"]
 
-[[actions]]
-id = "cycle"
-title = "Durj: next tool"
-contexts = ["workspace"]
-command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" cycle"]
-
-# ONE generic pane, not one per tool.
-#
-# The tool set lives in tools.toml and is user-editable, but manifest panes are
-# static — declaring a pane per tool would mean `herdr plugin pane open
-# --entrypoint btop` failing for any tool a user added, with no obvious cause.
-# Instead the tool is passed at open time via `--env DURJ_TOOL=<id>`, so any
-# number of configured tools works against this single entrypoint.
-#
-# durj.sh falls back to state.json's last_tool if DURJ_TOOL is absent, so the
-# drawer still opens correctly if a herdr version ignores --env.
+# One generic pane. The invoking pane's id is passed at open time via
+# --env DURJ_PANE, which is what makes the terminal per-pane.
 [[panes]]
 id = "drawer"
 title = "Durj"
 placement = "popup"
 width = "85%"
 height = "80%"
-# ABSOLUTE path, not "durj.sh". The pane is opened with --cwd set to the user's
-# directory, so a relative command resolves against THAT and fails with
-# "durj.sh: No such file or directory" (exit 127) — the popup opens and dies
-# instantly. herdr supplies HERDR_PLUGIN_ROOT for exactly this.
 command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/durj.sh\" run"]
-
-# No [[events]] block: the validation spike showed a popup's pane id is
-# unobtainable, so there is no stale id for a pane.focused hook to reconcile.
-# Open-detection and closing go through tmux instead.

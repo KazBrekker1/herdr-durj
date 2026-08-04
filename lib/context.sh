@@ -22,3 +22,18 @@ durj_context_cwd() {
   [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="$PWD"
   printf '%s' "$cwd"
 }
+
+# The id of the pane the drawer was invoked from, e.g. "wZ:p1".
+#
+# This is the drawer's identity: one persistent terminal per pane. Passed
+# explicitly to the popup via --env DURJ_PANE, because a popup's own context
+# cannot be relied upon to still name the invoking pane.
+durj_context_pane_id() {
+  local id=""
+  if [ -n "${HERDR_PLUGIN_CONTEXT_JSON:-}" ]; then
+    id="$(printf '%s' "$HERDR_PLUGIN_CONTEXT_JSON" \
+          | jq -r '.focused_pane_id // ""' 2>/dev/null || printf '')"
+  fi
+  [ -n "$id" ] || id="local"
+  printf '%s' "$id"
+}

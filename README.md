@@ -1,21 +1,26 @@
 # Durj
 
-**Durj** (دُرْج, Arabic: *a drawer*) — a floating tool drawer for [herdr](https://herdr.dev).
+**Durj** (دُرْج, Arabic: *a drawer*) — a persistent floating terminal for
+[herdr](https://herdr.dev), one per pane.
 
-Toggle a popup over your workspace and rotate between `lazygit`, `lazydocker`,
-`yazi`, and `k9s` without ever taking a pane. Each tool keeps running in its own
-tmux session between openings, so reopening is instant and `k9s` holds its
-cluster connection.
+Toggle a shell up over your workspace without giving it a pane. Hide it and it
+keeps running — history, working directory, and any job still in flight. Come
+back to the same pane later and it is exactly where you left it.
 
 ```
-prefix+d   open the drawer on the last-used tool  (press again to close)
-prefix+f   next available tool
+prefix+d   show the pane's terminal, or hide it if already showing
 ```
+
+- **Hide** — `prefix+d`. The shell keeps running.
+- **Exit** — `exit` or `Ctrl-D`. The shell ends, so the next toggle is fresh.
+
+Each pane gets its own terminal, keyed on the pane id. Two panes side by side
+have two independent shells; the same pane always returns to the same one.
 
 ## Requirements
 
 - herdr ≥ 0.7.5 — popup pane placement
-- `tmux`, `yq` ≥ 4.30, `jq`
+- `tmux`, `jq`
 
 ## Install
 
@@ -24,80 +29,47 @@ git clone https://github.com/KazBrekker1/herdr-durj
 herdr plugin link ./herdr-durj
 ```
 
-Bind the keys in `~/.config/herdr/config.toml`:
+Bind a key in `~/.config/herdr/config.toml`:
 
 ```toml
 [[keys.command]]
 key = "prefix+d"
 type = "plugin_action"
 command = "kazbrekker1.durj.toggle"
-description = "Durj: toggle drawer"
-
-[[keys.command]]
-key = "prefix+f"
-type = "plugin_action"
-command = "kazbrekker1.durj.cycle"
-description = "Durj: next tool"
+description = "Durj: toggle terminal"
 ```
 
 Then `herdr server reload-config`.
 
-Prefix-mode bindings are deliberate: herdr intercepts them before both your
-window manager and the TUI inside the popup, so they cannot collide with
-either. A global chord like `ctrl+alt+n` competes with everything.
-
-## Closing the drawer
-
-A herdr popup closes only when its command exits — there is no built-in
-dismiss. In practice:
-
-- **`prefix+d`** detaches the tmux client, so the popup closes and the tool
-  keeps running for next time. This is the normal way out.
-- **`q`** (or whatever the tool's own quit is) ends the tool, its session, and
-  the popup together.
-
-Avoid configuring a bare shell as a tool. A shell never exits on its own, so
-the only way out is `exit`/`Ctrl-D` — easy to get stuck in if you forget.
+A prefix binding is deliberate: herdr intercepts it before both your window
+manager and whatever is running inside the popup, so it cannot collide with
+either. A global chord competes with everything.
 
 ## Configuration
 
-Copy `config/tools.toml` into the plugin's config directory and edit it:
-
-```bash
-cp config/tools.toml "$(herdr plugin config-dir kazbrekker1.durj)/"
-```
+`DURJ_SHELL` overrides the shell, which otherwise follows `$SHELL`:
 
 ```toml
-[[tool]]
-id = "lazygit"
-cmd = ["lazygit"]
-scope = "cwd"                          # "cwd" or "global"
-requires = "git rev-parse --git-dir"   # omit to always show
+# in the [[panes]] entry of herdr-plugin.toml, or exported in your environment
+DURJ_SHELL=/opt/homebrew/bin/fish
 ```
 
-**`scope`** decides what a tool's tmux session is keyed on.
-
-- `cwd` resolves to the **git root**, falling back to the literal directory
-  outside a repo. Two panes anywhere in the same repo therefore share one
-  session — open `lazygit` from `src/` or from the root and you get the same
-  instance.
-- `global` collapses to exactly one session per tool, no matter where you are.
-  Right for `k9s` and `lazydocker`, which ignore the working directory.
-
-**`requires`** is a shell command run *in the directory the tool will run in*.
-A non-zero exit or a timeout (1s) removes that tool from the rotation. This is
-what disables `lazygit` outside a git repo and `lazydocker` when Docker is
-stopped. Results are cached for ~5s, keyed by directory, so cycling stays
-instant without re-probing Docker on every keypress.
-
-Adding a tool needs no manifest change — the drawer uses a single generic pane
-and passes the tool through the environment at open time.
+The terminal opens in the invoking pane's working directory.
 
 ## Known constraints
 
-**One popup at a time.** herdr permits a single popup session-wide. If another
-plugin's popup is open (Hasr's picker, for instance), the drawer will report
-`popup already open` rather than appearing. Close the other popup first.
+**One popup at a time.** herdr permits a single popup session-wide, and the
+slot takes roughly 400ms to free after hiding. If another plugin's popup is
+open, Durj reports `popup already open` rather than appearing silently.
+
+**Rapid presses coalesce.** Overlapping toggles would thrash the single popup
+slot, so a non-blocking lock drops extra presses rather than queueing them.
+Key-repeat produces one action, not a flicker.
+
+**Sessions persist until you exit them.** A hidden terminal is a live `tmux`
+session named `hdurj_term_<hash>`. That is the point — but they do accumulate
+one per pane you have used. `tmux ls` lists them; `tmux kill-session -t <name>`
+clears one.
 
 ## Tests
 
@@ -106,8 +78,5 @@ brew install bats-core
 bats tests/
 ```
 
-78 tests, with `tmux`, `herdr`, `git`, and `docker` stubbed on `PATH` so nothing
-touches the real system. Several are pinned deliberately — the session-name
-digest, the `requires` working directory, the `set -e` calling convention —
-because changing them breaks behaviour in ways that are invisible until you are
-staring at a drawer that silently does nothing.
+28 tests, with `tmux`, `herdr`, `git`, and `docker` stubbed on `PATH` so nothing
+touches the real system.

@@ -35,3 +35,15 @@ setup() { setup_durj; source "$DURJ_ROOT/lib/context.sh"; }
   run durj_context_cwd
   [ "$output" = "$PWD" ]
 }
+
+@test "pane id comes from the herdr context" {
+  export HERDR_PLUGIN_CONTEXT_JSON='{"focused_pane_id":"wK:p7"}'
+  run durj_context_pane_id
+  [ "$output" = "wK:p7" ]
+}
+
+@test "pane id falls back when no context is present" {
+  unset HERDR_PLUGIN_CONTEXT_JSON
+  run durj_context_pane_id
+  [ "$output" = "local" ]
+}
