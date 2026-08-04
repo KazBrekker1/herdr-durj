@@ -100,9 +100,9 @@ gone".
 ## Tests
 
 ```bash
-brew install bats-core
+brew install bats-core     # or: apt install bats / apk add bats
 bats tests/
 ```
 
-28 tests, with `tmux`, `herdr`, `git`, and `docker` stubbed on `PATH` so nothing
+39 tests, with `tmux`, `herdr`, `git`, and `docker` stubbed on `PATH` so nothing
 touches the real system.

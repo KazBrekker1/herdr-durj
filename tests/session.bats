@@ -41,13 +41,25 @@ setup() { setup_durj; source "$DURJ_ROOT/lib/session.sh"; }
 @test "sha1 helper falls back to sha1sum when shasum is absent" {
   # PATH is restricted to a directory containing ONLY sha1sum and cut, so
   # `command -v shasum` genuinely fails and the fallback branch is taken.
+  #
+  # Tool paths are resolved dynamically: hardcoding /usr/bin/shasum made this
+  # test macOS-only and it failed on Alpine, which ships no perl and therefore
+  # no shasum — the exact platform the fallback exists for.
+  real_cut="$(command -v cut)"
+  real_sha="$(command -v shasum || true)"
+  [ -n "$real_sha" ] || real_sha="$(command -v sha1sum)"
+
   stub_dir="$BATS_TEST_TMPDIR/nosha"
   mkdir -p "$stub_dir"
-  ln -s /usr/bin/cut "$stub_dir/cut"
-  printf '#!/bin/bash\nexec /usr/bin/shasum -a 1\n' > "$stub_dir/sha1sum"
+  ln -s "$real_cut" "$stub_dir/cut"
+  if [ "$(basename "$real_sha")" = "shasum" ]; then
+    printf '#!/bin/sh\nexec %s -a 1\n' "$real_sha" > "$stub_dir/sha1sum"
+  else
+    printf '#!/bin/sh\nexec %s\n' "$real_sha" > "$stub_dir/sha1sum"
+  fi
   chmod +x "$stub_dir/sha1sum"
 
-  run env PATH="$stub_dir" /bin/bash -c \
+  run env PATH="$stub_dir" "$BASH" -c \
     "command -v shasum && exit 99; source '$DURJ_ROOT/lib/session.sh'; durj_session_name lazygit /repo/root"
   [ "$status" -eq 0 ]
   [ "$output" = "hdurj_lazygit_00e8735e" ]
