@@ -45,6 +45,18 @@ A prefix binding is deliberate: herdr intercepts it before both your window
 manager and whatever is running inside the popup, so it cannot collide with
 either. A global chord competes with everything.
 
+## Appearance
+
+A minimal status line shows the current directory and how to get out:
+
+```
+ durj │                              some-repo │ prefix+d hide · exit closes
+```
+
+It is configured before any client attaches, which is why it does not flash —
+the original flicker was the bar rendering and then redrawing *after* attach,
+not the bar existing. Set `DURJ_STATUS=off` for a bare shell.
+
 ## Configuration
 
 `DURJ_SHELL` overrides the shell, which otherwise follows `$SHELL`:

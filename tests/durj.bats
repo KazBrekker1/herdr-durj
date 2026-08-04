@@ -18,11 +18,30 @@ setup() { setup_durj; }
   grep -q "tmux attach-session" "$DURJ_STUB_LOG"
 }
 
-@test "run turns the status bar off before attaching" {
-  # A bar that renders and then redraws is a visible flash on open.
+@test "run styles the session before attaching" {
+  # The flicker was the bar redrawing AFTER attach, not the bar existing.
+  # Configured up front there is no redraw.
   export DURJ_PANE="wZ:p1"
   run bash "$DURJ_ROOT/durj.sh" run
-  grep -q "set-option -t hdurj_term_.* status off" "$DURJ_STUB_LOG"
+  grep -q "set-option -t hdurj_term_.* status on" "$DURJ_STUB_LOG"
+  style_line=$(grep -n "set-option" "$DURJ_STUB_LOG" | head -1 | cut -d: -f1)
+  attach_line=$(grep -n "attach-session" "$DURJ_STUB_LOG" | head -1 | cut -d: -f1)
+  [ "$style_line" -lt "$attach_line" ]
+}
+
+@test "styling is one tmux call, not a dozen" {
+  # Twelve separate set-option calls would put back the startup cost that
+  # precomputing DURJ_SESSION/DURJ_CWD just removed.
+  export DURJ_PANE="wZ:p1"
+  run bash "$DURJ_ROOT/durj.sh" run
+  n=$(grep -c "^tmux set-option" "$DURJ_STUB_LOG")
+  [ "$n" -le 1 ]
+}
+
+@test "DURJ_STATUS=off gives a bare shell" {
+  export DURJ_PANE="wZ:p1" DURJ_STATUS=off
+  run bash "$DURJ_ROOT/durj.sh" run
+  grep -q "status off" "$DURJ_STUB_LOG"
 }
 
 @test "run uses the injected session and cwd without recomputing" {

@@ -83,6 +83,40 @@ durj_open() {
   return 1
 }
 
+# Style the session BEFORE any client attaches.
+#
+# The original flicker was the status bar rendering and then redrawing after
+# attach — not the bar itself. Configured up front there is no redraw, so the
+# terminal can look like something rather than a bare shell.
+#
+# Batched into ONE tmux invocation: a dozen separate `set-option` calls would
+# put back a chunk of the startup cost that was just removed.
+#
+# Colours are 256-palette greys and a soft blue, which sit reasonably on both
+# light and dark themes. Set DURJ_STATUS=off for a bare shell.
+durj_style() {
+  local s="$1"
+  [ "${DURJ_STATUS:-on}" = "off" ] && {
+    tmux set-option -t "$s" status off >/dev/null 2>&1 || true
+    return 0
+  }
+  tmux \
+    set-option -t "$s" status on \; \
+    set-option -t "$s" status-position bottom \; \
+    set-option -t "$s" status-justify left \; \
+    set-option -t "$s" status-style "bg=default,fg=colour245" \; \
+    set-option -t "$s" status-left "#[fg=colour110,bold] durj #[fg=colour240]│#[default] " \; \
+    set-option -t "$s" status-left-length 24 \; \
+    set-option -t "$s" status-right "#[fg=colour245]#{b:pane_current_path} #[fg=colour240]│ prefix+d hide · exit closes " \; \
+    set-option -t "$s" status-right-length 64 \; \
+    set-option -t "$s" window-status-format "" \; \
+    set-option -t "$s" window-status-current-format "" \; \
+    set-option -t "$s" destroy-unattached off \; \
+    set-option -t "$s" mouse on \
+    >/dev/null 2>&1 || true
+  return 0
+}
+
 # Pane entrypoint. Runs inside the popup.
 cmd_run() {
   local session workdir shell
@@ -98,8 +132,7 @@ cmd_run() {
   if ! tmux has-session -t "$session" 2>/dev/null; then
     tmux new-session -d -s "$session" -c "$workdir" "$shell" 2>/dev/null || true
   fi
-  tmux set-option -t "$session" status off >/dev/null 2>&1 || true
-  tmux set-option -t "$session" destroy-unattached off >/dev/null 2>&1 || true
+  durj_style "$session"
 
   # When the shell exits, the session ends and the popup closes with it.
   exec tmux attach-session -t "$session"
